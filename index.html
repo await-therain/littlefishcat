@@ -1087,6 +1087,29 @@ function submitMessage(){
   });
 }
 
+/* ---------- 后台统计（jump_stats）：只记次数，不记个人信息 ----------
+   打开页面 visit / 每局开始 start（带形象）/ 每局结束 finish
+   （带分数和形象）。RLS 只允许 insert、禁止公开 select，
+   数据只在 Supabase 后台看。失败静默，绝不影响游戏。 */
+function reportStat(event, extra){
+  try {
+    var body = { event: event };
+    if (extra) Object.keys(extra).forEach(function(k){ body[k] = extra[k]; });
+    fetch(SB_URL + '/rest/v1/jump_stats', {
+      method: 'POST',
+      headers: {
+        'apikey': SB_KEY,
+        'Authorization': 'Bearer ' + SB_KEY,
+        'Content-Type': 'application/json',
+        'Prefer': 'return=minimal'
+      },
+      body: JSON.stringify(body),
+      keepalive: true
+    }).catch(function(){ /* 统计失败静默，不弹提示 */ });
+  } catch (e) {}
+}
+function statCharacter(id){ return CHAR_DB[id] || 'cat'; }
+
 /* ---------- 事件 ---------- */
 $('lbOpenBtn').addEventListener('click', openBoard);
 $('lbCloseBtn').addEventListener('click', closeBoard);
@@ -1149,6 +1172,11 @@ document.addEventListener('keydown', function(e){
     renderRankBox();
   });
 });
+/* 每局真正开始时由游戏本体发事件过来（点开始 / 再来一次） */
+window.addEventListener('jump-game-start', function(e){
+  var d = e.detail || {};
+  reportStat('start', { character: statCharacter(d.character) });
+});
 /* 游戏结算时由游戏本体发事件过来 */
 window.addEventListener('jump-game-over', function(e){
   var d = e.detail || {};
@@ -1159,6 +1187,8 @@ window.addEventListener('jump-game-over', function(e){
     perfects: d.perfects | 0,
     character: d.character || 'cat'
   };
+  reportStat('finish', { score: pendingRun.score,
+    character: statCharacter(pendingRun.character) });
   rankState = null;
   msgStatus = '';
   renderRankBox();
@@ -1166,6 +1196,7 @@ window.addEventListener('jump-game-over', function(e){
 });
 
 /* ---------- 启动 ---------- */
+reportStat('visit');   /* 页面打开记一次 */
 renderAuthChip();
 renderRankBox();
 if (loggedIn()){
@@ -5010,6 +5041,13 @@ document.addEventListener('touchmove', function(e){
   e.preventDefault();
 }, { passive: false });
 
+function notifyGameStart(){
+  /* 通知统计模块记一局开始（带当前形象），失败不影响游戏 */
+  try {
+    window.dispatchEvent(new CustomEvent('jump-game-start', { detail: {
+      character: currentChar } }));
+  } catch (e) {}
+}
 document.getElementById('startBtn').addEventListener('click', function(){
   if (!ready || !charReady) return;
   ensureAudio();
@@ -5017,6 +5055,7 @@ document.getElementById('startBtn').addEventListener('click', function(){
   resetGame();
   state = 'idle';
   hintEl.classList.add('show');
+  notifyGameStart();
 });
 document.getElementById('againBtn').addEventListener('click', function(){
   if (!charReady) return;
@@ -5024,6 +5063,7 @@ document.getElementById('againBtn').addEventListener('click', function(){
   document.getElementById('overOverlay').classList.add('hidden');
   resetGame();
   state = 'idle';
+  notifyGameStart();
 });
 document.getElementById('muteBtn').addEventListener('click', function(){
   muted = !muted;
