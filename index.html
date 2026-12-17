@@ -4747,11 +4747,17 @@ function landFx(p, perfect){
 }
 
 /* ---------------- audio: tiny original synth ----------------
-   响度按 jo 13:17「抖音跳一跳那个音效就很大」：背景海浪层
-   明显可闻，蓄力/起跳/落地/完美/落水都大而清楚；全部
-   原创合成，不采样原作。主链带压缩，放大不爆音；
-   静音走主增益，背景层一并静掉。 */
+   手感照微信跳一跳（jo 2026-12-17 晚）：蓄力音调持续
+   爬升、蓄满有提示，松手短促上滑呼声 + 飞行轻风，
+   落地低沉咚 + 轻弹，完美清脆叮咚上行、连击越高
+   音调越高，掉水扑通。再加小煜猫海边特色：完美软糯
+   小猫喵 + 贝壳风铃、落地海水轻拍、结算委屈小喵。
+   全部原创合成，不采样微信/真猫。音量大而清楚（jo
+   之前要求像抖音跳一跳那么大），海浪背景保留但压在
+   动作音之下；主链带压缩，放大不爆音；静音走主
+   增益，背景层一并全关。 */
 var audioCtx = null, muted = false, chargeOsc = null, chargeGain = null;
+var chargeOsc2 = null, chargeFilter = null, chargeFullPinged = false;
 var masterGain = null, ambientStarted = false;
 function ensureAudio(){
   if (!audioCtx){
@@ -4763,7 +4769,7 @@ function ensureAudio(){
       comp.ratio.value = 8; comp.attack.value = 0.003;
       comp.release.value = 0.24;
       masterGain = audioCtx.createGain();
-      masterGain.gain.value = muted ? 0 : 0.9;
+      masterGain.gain.value = muted ? 0 : 1.0;
       masterGain.connect(comp); comp.connect(audioCtx.destination);
       startAmbient();
     }
@@ -4771,7 +4777,8 @@ function ensureAudio(){
   if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
 }
 /* 海浪背景层：低通噪声缓涨缓落 + 一层细浪花嘶声，
-   基础增益 0.16、涨落 0.105..0.215，明显可闻但不盖动作音 */
+   基础增益 0.115、涨落 0.075..0.155，明显可闻但
+   稳稳压在动作音之下，不盖蓄力/落地/完美 */
 function startAmbient(){
   if (!audioCtx || ambientStarted) return;
   ambientStarted = true;
@@ -4796,8 +4803,8 @@ function startAmbient(){
     src.connect(f); f.connect(g); g.connect(masterGain);
     src.start(); lfo.start();
   }
-  layer('lowpass', 420, 0.4, 0.16, 0.09, 0.055);
-  layer('bandpass', 900, 0.6, 0.035, 0.13, 0.02);
+  layer('lowpass', 420, 0.4, 0.115, 0.09, 0.04);
+  layer('bandpass', 900, 0.6, 0.026, 0.13, 0.014);
 }
 function tone(freq0, freq1, dur, type, vol, delay){
   if (!audioCtx || muted) return;
@@ -4807,36 +4814,222 @@ function tone(freq0, freq1, dur, type, vol, delay){
   o.frequency.setValueAtTime(freq0, t0);
   o.frequency.exponentialRampToValueAtTime(Math.max(30, freq1), t0 + dur);
   g.gain.setValueAtTime(0, t0);
-  g.gain.linearRampToValueAtTime(vol || 0.16, t0 + 0.015);
+  g.gain.linearRampToValueAtTime(vol || 0.16, t0 + 0.012);
   g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
   o.connect(g); g.connect(masterGain);
   o.start(t0); o.stop(t0 + dur + 0.05);
 }
-function noiseBurst(dur, vol, filterFreq){
-  if (!audioCtx || muted) return;
-  var n = Math.floor(audioCtx.sampleRate * dur);
-  var buf = audioCtx.createBuffer(1, n, audioCtx.sampleRate);
-  var data = buf.getChannelData(0);
-  for (var i = 0; i < n; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / n);
-  var src = audioCtx.createBufferSource(); src.buffer = buf;
-  var f = audioCtx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = filterFreq || 900;
-  var g = audioCtx.createGain(); g.gain.value = vol || 0.2;
-  src.connect(f); f.connect(g); g.connect(masterGain);
-  src.start();
+/* 共用白噪声缓冲：呼声/风声/水花都从这里扫滤波出，
+   不再每次现造缓冲 */
+var sharedNoiseBuf = null;
+function noiseBuffer(){
+  if (!sharedNoiseBuf){
+    var n = audioCtx.sampleRate * 2;
+    sharedNoiseBuf = audioCtx.createBuffer(1, n, audioCtx.sampleRate);
+    var data = sharedNoiseBuf.getChannelData(0);
+    for (var i = 0; i < n; i++) data[i] = Math.random() * 2 - 1;
+  }
+  return sharedNoiseBuf;
 }
+/* 噪声扫频：滤波频率 f0→f1、音量在 peakAt 处到峰再落，
+   呼声上扫、风声中段最明显、水花下扫都靠它 */
+function noiseSweep(dur, vol, f0, f1, type, q, delay, peakAt){
+  if (!audioCtx || muted) return;
+  var t0 = audioCtx.currentTime + (delay || 0);
+  var src = audioCtx.createBufferSource();
+  src.buffer = noiseBuffer(); src.loop = true;
+  var f = audioCtx.createBiquadFilter();
+  f.type = type || 'bandpass'; f.Q.value = q || 0.9;
+  f.frequency.setValueAtTime(Math.max(40, f0), t0);
+  f.frequency.exponentialRampToValueAtTime(Math.max(40, f1), t0 + dur);
+  var g = audioCtx.createGain();
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(Math.max(0.001, vol),
+    t0 + dur * (peakAt == null ? 0.25 : peakAt));
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  src.connect(f); f.connect(g); g.connect(masterGain);
+  src.start(t0); src.stop(t0 + dur + 0.05);
+}
+function noiseBurst(dur, vol, filterFreq){
+  var f = filterFreq || 900;
+  noiseSweep(dur, vol || 0.2, f, f * 0.45, 'lowpass', 0.5, 0, 0.08);
+}
+/* 软糯小猫喵：滑音模拟，不用真猫采样。基频先扬后落 +
+   二次谐波 + 共振峰带通扫过，尾音带一点颤。happy
+   短而亮（完美时），sad 长而下坠、尾巴再小声呜咽
+   一下（结算委屈喵） */
+function meow(kind, pitchMul, delay){
+  if (!audioCtx || muted) return;
+  var sad = kind === 'sad';
+  var t0 = audioCtx.currentTime + (delay || 0);
+  var dur = sad ? 0.62 : 0.30;
+  var base = (sad ? 660 : 640) * (pitchMul || 1);
+  var pts = sad ? [[1.08, 0], [0.92, 0.16], [0.58, dur]]
+                : [[0.82, 0], [1.38, 0.11], [1.05, dur]];
+  var o = audioCtx.createOscillator(); o.type = 'triangle';
+  var o2 = audioCtx.createOscillator(); o2.type = 'sine';
+  var g2 = audioCtx.createGain(); g2.gain.value = 0.32;
+  var f = audioCtx.createBiquadFilter();
+  f.type = 'bandpass'; f.Q.value = 1.1;
+  if (sad){
+    f.frequency.setValueAtTime(1050, t0);
+    f.frequency.exponentialRampToValueAtTime(620, t0 + dur);
+  } else {
+    f.frequency.setValueAtTime(850, t0);
+    f.frequency.exponentialRampToValueAtTime(1350, t0 + 0.11);
+    f.frequency.exponentialRampToValueAtTime(1000, t0 + dur);
+  }
+  [o, o2].forEach(function(osc, idx){
+    var mul = idx === 0 ? 1 : 2;
+    osc.frequency.setValueAtTime(base * mul * pts[0][0], t0);
+    for (var i = 1; i < pts.length; i++)
+      osc.frequency.exponentialRampToValueAtTime(
+        base * mul * pts[i][0], t0 + pts[i][1]);
+  });
+  var lfo = audioCtx.createOscillator();
+  lfo.type = 'sine'; lfo.frequency.value = 26;
+  var lfoGain = audioCtx.createGain();
+  lfoGain.gain.value = base * 0.012;
+  lfo.connect(lfoGain); lfoGain.connect(o.frequency);
+  var g = audioCtx.createGain();
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(sad ? 0.30 : 0.26, t0 + 0.045);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  o.connect(f); o2.connect(g2); g2.connect(f);
+  f.connect(g); g.connect(masterGain);
+  o.start(t0); o2.start(t0); lfo.start(t0);
+  o.stop(t0 + dur + 0.05); o2.stop(t0 + dur + 0.05);
+  lfo.stop(t0 + dur + 0.05);
+  if (sad)
+    tone(base * 0.62, base * 0.44, 0.28, 'triangle', 0.15,
+      (delay || 0) + dur - 0.04);
+}
+/* 贝壳风铃：几片贝壳错落轻碰的高频泛音，音量小、
+   尾巴亮，海边感全靠它和海浪层 */
+function shellChime(pitchMul, delay, vol){
+  if (!audioCtx || muted) return;
+  var base = 2350 * (pitchMul || 1);
+  var ratios = [1, 1.48, 2.09, 2.76];
+  var offs = [0, 0.055, 0.11, 0.17];
+  for (var i = 0; i < ratios.length; i++)
+    tone(base * ratios[i], base * ratios[i] * 0.995,
+      0.34 - 0.04 * i, 'sine',
+      (vol || 0.10) * (1 - i * 0.16), (delay || 0) + offs[i]);
+}
+/* 蓄力嗡鸣：基频 150→600 两八度持续爬升（微信手感），
+   二次谐波垫亮度、低通随蓄力打开，音量同步变大；
+   蓄满那一刻叮一声提示，之后音量轻轻脉动催松手 */
 function chargeSoundStart(){
   if (!audioCtx || muted) return;
-  chargeSoundStop();
+  chargeSoundStop(true);
+  chargeFullPinged = false;
+  var t = audioCtx.currentTime;
   chargeOsc = audioCtx.createOscillator();
+  chargeOsc.type = 'triangle'; chargeOsc.frequency.value = 150;
+  chargeOsc2 = audioCtx.createOscillator();
+  chargeOsc2.type = 'sine'; chargeOsc2.frequency.value = 300;
+  var g2 = audioCtx.createGain(); g2.gain.value = 0.38;
+  chargeFilter = audioCtx.createBiquadFilter();
+  chargeFilter.type = 'lowpass';
+  chargeFilter.frequency.value = 650; chargeFilter.Q.value = 0.7;
   chargeGain = audioCtx.createGain();
-  chargeOsc.type = 'triangle';
-  chargeOsc.frequency.value = 170;
-  chargeGain.gain.value = 0.13;
-  chargeOsc.connect(chargeGain); chargeGain.connect(masterGain);
-  chargeOsc.start();
+  chargeGain.gain.setValueAtTime(0.0001, t);
+  chargeGain.gain.exponentialRampToValueAtTime(0.17, t + 0.06);
+  chargeOsc.connect(chargeGain);
+  chargeOsc2.connect(g2); g2.connect(chargeGain);
+  chargeGain.connect(chargeFilter); chargeFilter.connect(masterGain);
+  chargeOsc.start(); chargeOsc2.start();
 }
-function chargeSoundStop(){
-  if (chargeOsc){ try { chargeOsc.stop(); } catch (e) {} chargeOsc = null; chargeGain = null; }
+function chargeSoundUpdate(p){
+  if (!chargeOsc || !audioCtx) return;
+  var t = audioCtx.currentTime;
+  var f = 150 * Math.pow(4, p);
+  chargeOsc.frequency.setTargetAtTime(f, t, 0.035);
+  if (chargeOsc2)
+    chargeOsc2.frequency.setTargetAtTime(f * 2, t, 0.035);
+  if (chargeFilter)
+    chargeFilter.frequency.setTargetAtTime(650 + 1900 * p, t, 0.05);
+  var vol = 0.17 + 0.15 * p;
+  if (p >= 1){
+    vol += Math.sin(t * 11) * 0.035;
+    if (!chargeFullPinged){
+      chargeFullPinged = true;
+      tone(1175, 1175, 0.14, 'sine', 0.20);
+      tone(1760, 1760, 0.18, 'sine', 0.12, 0.05);
+      shellChime(1, 0.02, 0.05);
+    }
+  }
+  if (chargeGain) chargeGain.gain.setTargetAtTime(vol, t, 0.04);
+}
+function chargeSoundStop(now){
+  if (!chargeOsc) return;
+  var o = chargeOsc, o2 = chargeOsc2, g = chargeGain;
+  chargeOsc = null; chargeOsc2 = null;
+  chargeGain = null; chargeFilter = null;
+  if (now || !audioCtx || !g){
+    try { o.stop(); } catch (e) {}
+    if (o2) try { o2.stop(); } catch (e) {}
+    return;
+  }
+  /* 松手时快速淡出，不咔哒断音，呼声接得上 */
+  var t = audioCtx.currentTime;
+  g.gain.cancelScheduledValues(t);
+  g.gain.setTargetAtTime(0.0001, t, 0.025);
+  try { o.stop(t + 0.12); } catch (e) {}
+  if (o2) try { o2.stop(t + 0.12); } catch (e) {}
+}
+/* 松手起跳：短促上滑呼声（蓄得越满呼得越响越亮）+
+   一声上扬滑音，飞行段再垫一层跟跳跃时长走的轻风 */
+function jumpSound(power, dur){
+  var p = Math.min(1, Math.max(0, power || 0));
+  noiseSweep(0.20 + 0.10 * p, 0.20 + 0.22 * p,
+    480, 1500 + 900 * p, 'bandpass', 1.1, 0, 0.35);
+  tone(290 + 60 * p, 540 + 420 * p, 0.20, 'sine', 0.30);
+  noiseSweep(Math.max(0.25, (dur || 0.45) - 0.04),
+    0.055 + 0.075 * p, 750, 1500, 'bandpass', 0.7, 0.06, 0.45);
+}
+/* 落地海水轻拍：低频水拍 + 一点高频水花边 */
+function waterPat(vol, delay){
+  noiseSweep(0.20, vol, 950, 360, 'lowpass', 0.6, delay || 0, 0.12);
+  noiseSweep(0.12, vol * 0.35, 2600, 1700, 'bandpass', 1.4,
+    (delay || 0) + 0.02, 0.2);
+}
+/* 落地：低沉咚 + 轻弹回弹 + 海水轻拍 */
+function landSound(soft){
+  var v = soft ? 0.6 : 1;
+  tone(148, 60, 0.20, 'sine', 0.52 * v);
+  tone(235, 335, 0.13, 'triangle', 0.15 * v, 0.065);
+  noiseSweep(0.09, 0.16 * v, 700, 300, 'lowpass', 0.6, 0, 0.15);
+  waterPat(0.17 * v, 0.015);
+}
+/* 完美：落地咚打底，清脆叮咚三音上行，连击每多一次
+   整体升一个半音（微信同款越连越高），再叠软糯喵
+   和贝壳风铃——小煜猫在海边跳的签名音 */
+function perfectSound(comboN){
+  landSound(false);
+  var step = Math.min(Math.max(comboN - 1, 0), 10);
+  var mul = Math.pow(2, step / 12);
+  var base = 740 * mul;
+  tone(base, base, 0.16, 'sine', 0.34, 0.02);
+  tone(base * 1.25, base * 1.25, 0.18, 'sine', 0.34, 0.09);
+  tone(base * 1.5, base * 1.5, 0.30, 'sine', 0.36, 0.16);
+  tone(base * 3, base * 3, 0.20, 'sine', 0.10, 0.16);
+  meow('happy', Math.pow(2, Math.min(step, 6) / 24), 0.14);
+  shellChime(mul, 0.20, 0.085);
+}
+/* 掉下去：下坠滑音 + 风声下扫 */
+function fallSound(){
+  tone(540, 165, 0.42, 'sine', 0.28);
+  noiseSweep(0.40, 0.16, 1250, 320, 'bandpass', 1.0, 0, 0.2);
+}
+/* 落水扑通：低频扑通 + 大水花 + 尾巴几滴水珠 */
+function splashSound(){
+  tone(215, 52, 0.38, 'sine', 0.58);
+  noiseSweep(0.48, 0.46, 1650, 380, 'lowpass', 0.55, 0, 0.10);
+  noiseSweep(0.30, 0.18, 2800, 1500, 'bandpass', 1.2, 0.03, 0.15);
+  tone(980, 760, 0.10, 'sine', 0.10, 0.16);
+  tone(1240, 920, 0.10, 'sine', 0.08, 0.26);
+  tone(820, 640, 0.12, 'sine', 0.07, 0.37);
 }
 
 /* ---------------- game state ---------------- */
@@ -5019,8 +5212,7 @@ function releaseCharge(){
   };
   state = 'jumping';
   setExpr('happy');
-  tone(320, 660, 0.22, 'sine', 0.32);
-  noiseBurst(0.18, 0.10, 1400);
+  jumpSound(chargePower, jumpAnim.dur);
 }
 function landOn(p, landPos, dCenter, pose){
   jumps++;
@@ -5037,9 +5229,7 @@ function landOn(p, landPos, dCenter, pose){
     ringFx.material.color.set(0xffc46b);
     ringT = 0;
     setExpr('happy'); exprTimer = 1.4;   /* 完美落地：开心脸停久一点 */
-    tone(784, 784, 0.14, 'sine', 0.34);
-    tone(988, 988, 0.16, 'sine', 0.34, 0.09);
-    tone(1319, 1319, 0.24, 'sine', 0.32, 0.18);
+    perfectSound(combo);
     /* snap to centre on a perfect landing, on the centre
        stand surface (brush top / foam / dome peak) */
     setStand(p, p.center, cPose);
@@ -5047,8 +5237,7 @@ function landOn(p, landPos, dCenter, pose){
     combo = 0;
     score += 1;
     setExpr('happy'); exprTimer = 0.95;   /* 成功落地：开心脸 */
-    tone(196, 130, 0.16, 'triangle', 0.42);
-    noiseBurst(0.10, 0.18, 700);
+    landSound(false);
   }
   scoreEl.textContent = String(score);
   refreshComboUI();
@@ -5085,7 +5274,7 @@ function fallInWater(landPos, tipDir){
                to: new THREE.Vector3(landPos.x, -0.55, landPos.z),
                fromQuat: catWrap.quaternion.clone(),
                tipQuat: tipQuat, splashed: false };
-  tone(520, 180, 0.4, 'sine', 0.30);
+  fallSound();
 }
 function finishJump(){
   var landPos = jumpAnim.to;
@@ -5110,7 +5299,7 @@ function finishJump(){
     setStand(cur, landPos, pose || standPoseAt(cur, landPos.x, landPos.z));
     landSquashT = 0;
     setExpr('default');
-    tone(196, 140, 0.14, 'triangle', 0.28);
+    landSound(true);
     state = 'idle';
   } else {
     fallInWater(landPos, null);
@@ -5125,6 +5314,9 @@ function gameOver(){
   document.getElementById('finalPerfect').textContent = '完美 ' + perfectCount + ' 次';
   document.getElementById('overOverlay').classList.remove('hidden');
   document.querySelector('.hud').classList.add('hudHidden');
+  /* 结算委屈小喵 + 一声很轻的贝壳风铃收尾 */
+  meow('sad', 1, 0.05);
+  shellChime(0.82, 0.75, 0.04);
   /* 通知排行榜模块：已登录自动提交本局，游客只看不提交 */
   try {
     window.dispatchEvent(new CustomEvent('jump-game-over', { detail: {
@@ -5198,7 +5390,7 @@ document.getElementById('muteBtn').addEventListener('click', function(){
   if (muted) chargeSoundStop();
   else ensureAudio();
   if (masterGain)
-    masterGain.gain.setTargetAtTime(muted ? 0 : 0.9,
+    masterGain.gain.setTargetAtTime(muted ? 0 : 1.0,
       audioCtx.currentTime, 0.03);
   document.getElementById('soundWaves').style.display = muted ? 'none' : '';
   document.getElementById('soundCross').style.display = muted ? '' : 'none';
@@ -5328,10 +5520,7 @@ function animate(){
     } else {
       catWrap.quaternion.copy(standQuat);
     }
-    if (chargeOsc){
-      chargeOsc.frequency.value = 170 + chargePower * 380;
-      if (chargeGain) chargeGain.gain.value = 0.13 + chargePower * 0.09;
-    }
+    chargeSoundUpdate(chargePower);
     applySquash();
   }
 
@@ -5380,8 +5569,7 @@ function animate(){
       fallAnim.splashed = true;
       _v1.set(catWrap.position.x, 0.06, catWrap.position.z);
       splash(_v1, true);
-      noiseBurst(0.5, 0.45, 1100);
-      tone(300, 90, 0.35, 'sine', 0.30);
+      splashSound();
       setTimeout(gameOver, 950);
     }
     if (fallAnim.splashed){
