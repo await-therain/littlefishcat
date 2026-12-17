@@ -1090,8 +1090,11 @@ function submitMessage(){
 /* ---------- 后台统计（jump_stats）：只记次数，不记个人信息 ----------
    打开页面 visit / 每局开始 start（带形象）/ 每局结束 finish
    （带分数和形象）。RLS 只允许 insert、禁止公开 select，
-   数据只在 Supabase 后台看。失败静默，绝不影响游戏。 */
+   数据只在 Supabase 后台看。失败静默，绝不影响游戏。
+   只统计公开链接（await-therain.github.io），Muse 预览 /
+   本地打开不上报，自己测试不污染数据。 */
 function reportStat(event, extra){
+  if (location.hostname !== 'await-therain.github.io') return;
   try {
     var body = { event: event };
     if (extra) Object.keys(extra).forEach(function(k){ body[k] = extra[k]; });
