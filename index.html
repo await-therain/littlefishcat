@@ -624,6 +624,43 @@ function fetchUser(){
   }).catch(function(){});
 }
 
+/* ---------- 账号最佳成绩：换浏览器/换手机登录也不丢 ----------
+   登录后从 jump_scores 读该用户最高分，与本地最佳取大，
+   写回本地并同步顶栏/开始页/结算页。游戏本体可能还没
+   初始化（three.js 加载中），所以先写 localStorage +
+   直接刷 DOM，再发事件让游戏本体把内部 best 一起抬高；
+   游戏先初始化时它读的就是合并后的本地值。只升不降：
+   本地更高时保留本地（游客时打的高分不被账号低分盖掉）。 */
+var BEST_KEY = 'xiaoyumao-tiaoyitiao-best';
+function publishAccountBest(score){
+  var remote = parseInt(score, 10) || 0;
+  if (remote <= 0) return;
+  var local = 0;
+  try { local = parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0; }
+  catch (e) {}
+  var merged = Math.max(local, remote);
+  try { localStorage.setItem(BEST_KEY, String(merged)); } catch (e) {}
+  var chip = $('bestChip');
+  if (chip) chip.textContent = '最佳 ' + merged;
+  var menu = $('menuBest');
+  if (menu) menu.textContent = '最佳成绩 ' + merged + ' 分';
+  var fin = $('finalBest');
+  if (fin) fin.textContent = '最佳 ' + merged;
+  try {
+    window.dispatchEvent(new CustomEvent('jump-account-best',
+      { detail: { best: merged } }));
+  } catch (e) {}
+}
+function fetchAccountBest(){
+  if (!loggedIn() || !session.user_id) return Promise.resolve();
+  return authApi('/rest/v1/jump_scores?select=score&user_id=eq.' +
+    encodeURIComponent(session.user_id) +
+    '&order=score.desc&limit=1').then(function(r){
+    if (r.ok && Array.isArray(r.data) && r.data.length)
+      publishAccountBest(r.data[0].score);
+  }).catch(function(){ /* 网络失败保留本地最佳，不影响游戏 */ });
+}
+
 /* ---------- 台北时间榜单起点 ---------- */
 function boardStartISO(board){
   if (board === 'total') return null;
@@ -826,6 +863,7 @@ function authErrorText(data, fallback){
 }
 function afterLogin(){
   return fetchUser().then(function(){
+    fetchAccountBest();   /* 账号最佳同步回来，换浏览器不丢 */
     renderAuthChip();
     renderRankBox();
     if (loggedIn() && !nickname()){
@@ -1111,6 +1149,8 @@ function maybeSubmitPending(){
       return;
     }
     submittedSeq = run.seq;
+    publishAccountBest(run.score);
+    fetchAccountBest();   /* 再对一次账号最高分（可能别台设备更高） */
     return Promise.all([checkRanks(), fetchOwnMessage()]).then(function(){
       renderRankBox();
     });
@@ -1264,6 +1304,7 @@ renderAuthChip();
 renderRankBox();
 if (loggedIn()){
   fetchUser().then(function(){
+    fetchAccountBest();   /* 已登录打开页面：最佳从账号读回 */
     renderAuthChip();
     renderRankBox();
   });
@@ -1297,22 +1338,22 @@ var TUNING = {
      间距前期 2.7–3.7→2.5–3.25、后期 3.3–5.3→2.95–4.4；
      台子半径前期 1.02–1.12→1.06–1.16、后期下限
      0.82→0.94（0.94–1.06）；难度爬升 26→42 跳拉满。
-     蓄力重调（jo 2026-12-17 晚：旧版蓄满也跳不远，站在
-     前台最边缘蓄满都够不到下一台；要微信跳一跳手感——
-     蓄过头就跳过下一台）：只调蓄力映射，间距/判定/难度
-     曲线不动。蓄满距离 5.9→7.5（≥ 间距上限 4.9 + 下一台
-     最大落脚半径约 1.6 + 余量约 1.0），曲线 1.0→1.4 让
-     前中段保持细腻、尾段才发力，蓄满时长 1.35s→1.55s
-     摊薄尾段的计时敏感度。落距：50%≈3.34 / 60%≈4.08 /
-     70%≈4.87 / 80%≈5.70 / 蓄满 7.5。站台子中心时正常
-     落台约在 44%（前期）–64%（后期最大间距），中段就是
-     正常落台区，蓄满不是唯一解；站在最远边缘、最大间距
-     时约 80% 落台，蓄满落到下一台远半区甚至跳过；站在
-     最近边缘蓄满必然跳过下一台落水。 */
-  chargeMaxTime: 1.55,     // 按住多久蓄满（秒）
-  minJumpDist:   0.80,     // 最小跳跃距离（轻点一下）
-  maxJumpDist:   7.5,      // 蓄满跳跃距离（明显跳过头，见上）
-  powerCurve:    1.4,      // 蓄力曲线指数：>1 前段更慢更细腻，<1 前段更快
+     蓄力重调（jo 2026-12-17 晚真机反馈：蓄满还不够远，
+     微信跳一跳蓄满能飞到屏幕外面；轻点则几乎原地
+     小跳）：只调蓄力映射，间距/判定/难度曲线不动。
+     蓄满距离 7.5→11（明显飞出画面），蓄满时长
+     1.55s→1.8s 摊薄计时敏感度，最小距离 0.8→0.25，
+     曲线 1.4→2.1：低段细腻、中段是正常落台区、尾段
+     陡增（最后 20% 蓄力多飞约 4 个单位）。落距：
+     轻点 0.1s≈0.27 / 0.2s≈0.36 / 45%≈2.26 /
+     55%≈3.31 / 65%≈4.60 / 80%≈6.98 / 90%≈8.87 /
+     蓄满 11。站台子中心时正常落台约在 48%（前期
+     最小间距）–64%（后期最大间距），蓄满不是
+     唯一解、是飞出画面。 */
+  chargeMaxTime: 1.8,      // 按住多久蓄满（秒）
+  minJumpDist:   0.25,     // 最小跳跃距离（轻点几乎原地小跳）
+  maxJumpDist:   11,       // 蓄满跳跃距离（明显飞出画面，见上）
+  powerCurve:    2.1,      // 蓄力曲线指数：>1 前段更慢更细腻，<1 前段更快
   perfectRatio:  0.18,     // 完美 = 脚下中心落入台子中心小圈（约半径 18%）
   landFactor:    1.0,      // 判定口径（jo 12:55）：脚下中心点在可见轮廓内
                            // =成功，压线算成功；轮廓外=掉海，不看身体边缘
@@ -4812,8 +4853,18 @@ function refreshBestUI(){
   bestChip.textContent = '最佳 ' + best;
   document.getElementById('menuBest').textContent =
     best > 0 ? '最佳成绩 ' + best + ' 分' : '';
+  document.getElementById('finalBest').textContent = '最佳 ' + best;
 }
 refreshBestUI();
+/* 排行榜模块登录后把账号最高分发过来：与本地取大，
+   顶栏/开始页/结算页一起同步（换浏览器登录最佳不丢）。
+   事件若在游戏初始化前发出，排行榜模块已先写好
+   localStorage，上面读本地时就已是合并值。 */
+window.addEventListener('jump-account-best', function(e){
+  var remote = (e.detail && e.detail.best) | 0;
+  if (remote > best){ best = remote; saveBest(); }
+  refreshBestUI();
+});
 
 var state = 'menu';       /* menu | idle | charging | jumping | falling | over */
 var score = 0, combo = 0, perfectCount = 0, jumps = 0;
