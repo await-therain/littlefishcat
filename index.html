@@ -37,6 +37,9 @@
   .hud{ position:fixed; left:0; right:0; top:0; z-index:5; pointer-events:none;
     padding:calc(env(safe-area-inset-top,0px) + 12px) 14px 0;
     display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  /* 结算面板打开时藏起顶栏，免得分数/排行榜/昵称/静音透过卡片重叠 */
+  .hud.hudHidden{ visibility:hidden; }
+  body:has(#overOverlay:not(.hidden)) .hud{ visibility:hidden; }
   .hudPill{ position:relative; background:var(--card); box-shadow:var(--shadow);
     border-radius:999px; padding:7px 16px 8px; backdrop-filter:blur(8px);
     -webkit-backdrop-filter:blur(8px); border:1.5px solid rgba(255,255,255,.55);
@@ -174,19 +177,21 @@
   #rankBox .rankBtns{ margin-top:10px; display:flex; gap:9px; justify-content:center;
     flex-wrap:wrap; }
   #rankBox .subBtn{ min-height:42px; font-size:14.5px; letter-spacing:1px; padding:0 18px; }
-  .msgRow{ margin-top:11px; display:flex; gap:8px; align-items:stretch; }
+  .msgRow{ margin-top:11px; display:flex; gap:7px; align-items:stretch; }
   .msgRow .fieldWrap{ position:relative; flex:1; min-width:0; }
   .msgRow input{ width:100%; height:100%; }
-  .msgCount{ position:absolute; right:11px; top:50%; transform:translateY(-50%);
-    font-size:12px; font-weight:800; color:var(--ink-soft); pointer-events:none; }
+  .msgCount{ position:absolute; right:10px; top:50%; transform:translateY(-50%);
+    font-size:12px; font-weight:800; color:var(--ink-soft); pointer-events:none;
+    font-variant-numeric:tabular-nums; }
+  #rankBox .msgHint{ font-size:13px; font-weight:800; color:var(--ink-soft); }
   .field{ width:100%; min-height:48px; border-radius:15px; border:2px solid var(--line);
     background:var(--field); color:var(--ink); font-family:inherit; font-size:16px;
     font-weight:700; padding:10px 14px; outline:none; user-select:text;
     -webkit-user-select:text; }
   .field:focus{ border-color:var(--pink); }
   .field::placeholder{ color:var(--ink-soft); font-weight:600; }
-  #msgInput{ padding-right:46px; }
-  .sendBtn{ flex:none; min-height:48px; padding:0 18px; border:none; cursor:pointer;
+  #msgInput{ padding-left:12px; padding-right:48px; }
+  .sendBtn{ flex:none; min-height:48px; padding:0 15px; border:none; cursor:pointer;
     border-radius:15px; font-family:inherit; font-size:15px; font-weight:900;
     letter-spacing:1px; color:#fff;
     background:linear-gradient(180deg,#d96a94,var(--pink));
@@ -235,7 +240,7 @@
     color:var(--ink-soft); text-align:center; }
   #lbList{ margin-top:12px; overflow-y:auto; -webkit-overflow-scrolling:touch;
     touch-action:pan-y; min-height:180px; padding-right:2px; scrollbar-width:thin; }
-  .lbRow{ display:flex; align-items:center; gap:11px; padding:10px 10px;
+  .lbRow{ display:flex; align-items:center; gap:9px; padding:10px 8px;
     border-radius:17px; }
   .lbRow + .lbRow{ margin-top:3px; }
   .lbRow.me{ background:rgba(242,167,195,.22);
@@ -250,10 +255,15 @@
   .lbChar{ flex:none; width:34px; height:38px; object-fit:contain;
     filter:drop-shadow(0 3px 4px rgba(44,74,99,.2)); }
   .lbMain{ flex:1; min-width:0; }
-  .lbName{ font-size:16px; font-weight:900; white-space:nowrap; overflow:hidden;
-    text-overflow:ellipsis; }
-  .lbName .meTag{ margin-left:6px; font-size:11px; font-weight:900; color:#fff;
-    background:var(--pink); border-radius:999px; padding:2px 8px; vertical-align:2px; }
+  /* 昵称最多 12 字，完整显示不截断：长昵称缩小字号，实在放不下就换行 */
+  .lbName{ font-size:16px; font-weight:900; line-height:1.35;
+    overflow-wrap:anywhere; }
+  .lbName.n8{ font-size:14.5px; }
+  .lbName.n10{ font-size:13px; }
+  .lbName.n12{ font-size:12px; }
+  .lbName .meTag{ margin-left:5px; font-size:11px; font-weight:900; color:#fff;
+    background:var(--pink); border-radius:999px; padding:2px 7px; vertical-align:2px;
+    white-space:nowrap; }
   .lbMsg{ margin-top:2px; font-size:13.5px; font-weight:800; color:var(--pink);
     line-height:1.45; word-break:break-all; }
   .reportBtn{ margin-left:7px; border:none; background:none; cursor:pointer;
@@ -261,10 +271,18 @@
     opacity:.75; padding:2px 2px; text-decoration:underline; }
   .reportBtn:disabled{ text-decoration:none; opacity:.55; cursor:default; }
   .lbScore{ flex:none; text-align:right; }
-  .lbScore .num{ font-size:21px; font-weight:900; color:var(--accent);
+  .lbScore .num{ font-size:20px; font-weight:900; color:var(--accent);
     line-height:1.1; font-variant-numeric:tabular-nums; }
-  .lbScore .sub{ margin-top:2px; font-size:11.5px; font-weight:800;
+  .lbScore .sub{ margin-top:2px; font-size:11px; font-weight:800;
     color:var(--ink-soft); white-space:nowrap; }
+  @media (max-width:430px){
+    .lbRow{ gap:8px; }
+    .lbRank{ width:32px; height:32px; line-height:32px; font-size:14px; }
+    .lbChar{ width:30px; height:34px; }
+    .lbName{ font-size:15px; }
+    .lbScore .num{ font-size:19px; }
+    .lbScore .sub{ font-size:10.5px; }
+  }
   .lbState{ padding:42px 16px; text-align:center; font-size:15px; font-weight:800;
     line-height:1.7; color:var(--ink-soft); }
   .lbState .subBtn{ margin-top:14px; padding:0 24px; }
@@ -414,8 +432,9 @@
 <script>
 /* ================================================================
    排行榜（Supabase）：游客能玩、能看榜，上榜必须邮箱登录。
-   昵称自己填、不能重复（profiles 唯一约束）；日榜台北 00:00
-   刷新、周榜周一 00:00 刷新、总榜累计；任一榜前 100 可留言
+   昵称自己填、不能重复（profiles 唯一约束）；日榜北京时间 00:00
+   刷新、周榜周一 00:00 刷新、总榜累计；每榜按 user_id 去重，
+   每人只显示一次、取该榜时间范围内最佳一局；任一榜前 100 可留言
    15 字以内。用 fetch 直连 REST/Auth API，不引 SDK，保体积。
    publishable key 是公开钥匙，权限靠服务端 RLS。
    网络失败只影响排行榜，不影响游戏本体。
@@ -618,20 +637,57 @@ function boardStartISO(board){
   }
   return new Date(dayMs - TPE).toISOString();
 }
+/* 每人只显示一次：同一 user_id 取分数最高的一局，
+   同分取完美次数多的，再同取更早打出的。榜单按同一规则排序。 */
+function betterRun(a, b){
+  if ((a.score || 0) !== (b.score || 0)) return (a.score || 0) > (b.score || 0);
+  if ((a.perfects || 0) !== (b.perfects || 0))
+    return (a.perfects || 0) > (b.perfects || 0);
+  return String(a.created_at || '') < String(b.created_at || '');
+}
+function dedupeBoard(rows){
+  var best = {};
+  rows.forEach(function(row){
+    var key = row.user_id || ('nick:' + (row.nickname || ''));
+    if (!best[key] || betterRun(row, best[key])) best[key] = row;
+  });
+  return Object.keys(best).map(function(k){ return best[k]; })
+    .sort(function(a, b){ return betterRun(a, b) ? -1 : (betterRun(b, a) ? 1 : 0); })
+    .slice(0, 100);
+}
 function fetchBoard(board){
   var start = boardStartISO(board);
-  var tail = '&order=score.desc,created_at.asc&limit=100' +
-    (start ? '&created_at=gte.' + encodeURIComponent(start) : '');
-  var q = '/rest/v1/jump_scores?select=user_id,nickname,score,perfects,character,created_at' + tail;
-  return api(q).then(function(r){
-    if (r.ok && Array.isArray(r.data)) return r.data;
-    /* perfects 列还没加上时先退回旧查询，榜单照常显示 */
-    return api('/rest/v1/jump_scores?select=user_id,nickname,score,character,created_at' + tail)
-      .then(function(r2){
-        if (!r2.ok || !Array.isArray(r2.data)) throw new Error('board ' + r2.status);
-        return r2.data;
+  var PAGE = 1000;
+  var collected = [];
+  var seen = {};
+  var distinct = 0;
+  /* 分页往下取，直到凑满 100 个不同的人或取完为止：
+     只取前 100 条的话，一个人的多局会把别人挤出榜外。
+     服务端已按分数/完美/时间排好，凑满 100 人后后面的人
+     不可能再进前 100，可以停。 */
+  function page(offset, withPerfects){
+    var q = '/rest/v1/jump_scores?select=user_id,nickname,score' +
+      (withPerfects ? ',perfects' : '') + ',character,created_at' +
+      '&order=score.desc' + (withPerfects ? ',perfects.desc' : '') +
+      ',created_at.asc&limit=' + PAGE + '&offset=' + offset +
+      (start ? '&created_at=gte.' + encodeURIComponent(start) : '');
+    return api(q).then(function(r){
+      if (!r.ok || !Array.isArray(r.data)){
+        /* perfects 列还没加上时退回旧查询，榜单照常显示 */
+        if (withPerfects) return page(offset, false);
+        throw new Error('board ' + r.status);
+      }
+      r.data.forEach(function(row){
+        var key = row.user_id || ('nick:' + (row.nickname || ''));
+        if (!seen[key]){ seen[key] = 1; distinct++; }
       });
-  });
+      collected = collected.concat(r.data);
+      if (distinct >= 100 || r.data.length < PAGE || offset >= 9000)
+        return dedupeBoard(collected);
+      return page(offset + PAGE, withPerfects);
+    });
+  }
+  return page(0, true);
 }
 function fetchMessages(){
   return api('/rest/v1/jump_messages?select=user_id,message&limit=1000')
@@ -667,11 +723,14 @@ function renderBoard(rows, messages){
     var me = loggedIn() && session.user_id && row.user_id === session.user_id;
     var msg = messages[row.user_id] || '';
     var charId = CHAR_NAME[row.character] ? row.character : 'cat';
+    var nameLen = charCount(row.nickname || '');
+    var nameCls = nameLen > 10 ? ' n12' : (nameLen > 8 ? ' n10' :
+      (nameLen > 6 ? ' n8' : ''));
     html += '<div class="lbRow' + (me ? ' me' : '') + '">' +
       '<div class="lbRank' + (rank <= 3 ? ' r' + rank : '') + '">' + rank + '</div>' +
       '<img class="lbChar" src="' + CHAR_THUMB[charId] + '" alt="' +
         esc(CHAR_NAME[charId]) + '">' +
-      '<div class="lbMain"><div class="lbName">' + esc(row.nickname) +
+      '<div class="lbMain"><div class="lbName' + nameCls + '">' + esc(row.nickname) +
         (me ? '<span class="meTag">我</span>' : '') + '</div>';
     if (msg){
       html += '<div class="lbMsg">' + esc(msg);
@@ -684,8 +743,8 @@ function renderBoard(rows, messages){
       html += '</div>';
     }
     html += '</div><div class="lbScore"><div class="num">' + esc(row.score) +
-      '</div><div class="sub">完美 ×' + esc(row.perfects || 0) + ' · ' +
-      esc(CHAR_NAME[charId]) + '</div></div></div>';
+      '</div><div class="sub">完美 ×' + esc(row.perfects || 0) +
+      '</div></div></div>';
   });
   list.innerHTML = html;
 }
@@ -961,12 +1020,13 @@ function rankBoxHTML(){
     if (rankState.total) parts.push('总榜第 <b>' + rankState.total + '</b> 名');
   }
   var html = '<p class="rankText">' +
-    (parts.length ? '已上榜 · ' + parts.join(' · ') :
+    (parts.length ? '已上榜 · ' + parts.join(' · ') +
+      '<br><span class="msgHint">可以在名字下留一句话（15 字以内）</span>' :
       '成绩已提交，还没进前 100，再跳高一点') + '</p>';
   if (parts.length){
     html += '<div class="msgRow"><div class="fieldWrap">' +
       '<input class="field" id="msgInput" type="text" autocomplete="off" ' +
-      'placeholder="在名字下留一句话（15 字以内）" aria-label="留言" value="' +
+      'placeholder="留一句话" aria-label="在名字下留一句话" value="' +
       esc(ownMessage) + '">' +
       '<span class="msgCount" id="msgCount">' + charCount(ownMessage) + '/15</span>' +
       '</div><button type="button" class="sendBtn" data-act="message">' +
@@ -5001,6 +5061,7 @@ function gameOver(){
   document.getElementById('finalBest').textContent = '最佳 ' + best;
   document.getElementById('finalPerfect').textContent = '完美 ' + perfectCount + ' 次';
   document.getElementById('overOverlay').classList.remove('hidden');
+  document.querySelector('.hud').classList.add('hudHidden');
   /* 通知排行榜模块：已登录自动提交本局，游客只看不提交 */
   try {
     window.dispatchEvent(new CustomEvent('jump-game-over', { detail: {
@@ -5064,6 +5125,7 @@ document.getElementById('againBtn').addEventListener('click', function(){
   if (!charReady) return;
   ensureAudio();
   document.getElementById('overOverlay').classList.add('hidden');
+  document.querySelector('.hud').classList.remove('hudHidden');
   resetGame();
   state = 'idle';
   notifyGameStart();
