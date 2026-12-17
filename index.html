@@ -1418,14 +1418,28 @@ var TUNING = {
      55%≈3.01 / 65%≈3.59 / 80%≈4.53（与 93 分版
      逐点相同）/ 85%≈5.35 / 90%≈6.93 / 95%≈8.93 /
      蓄满 11。正常落台仍在原中段手感里，蓄满
-     才是飞出屏幕。 */
+     才是飞出屏幕。
+     尾段平滑（jo 同晚反馈：最大蓄力与普通蓄力
+     的距离区别不够灵活明显）：80% 后才陡增太
+     晚、太突然，改 0–70% 保持 93 分版原映射，
+     70–100% 分段 Hermite 平滑渐增到蓄满 11，
+     节点 85%≈6.5 / 92%≈8 / 蓄满 11。70% 处
+     距离与斜率都与原映射衔接（无顿挫），之后
+     每多蓄 1% 距离增量从约 0.08 平滑长到
+     80–90% 的约 0.21、蓄满前约 0.44，每多蓄
+     一点都明显多跳一点、且可控。落距：
+     70%≈3.90（与 93 分版逐点相同）/ 75%≈4.47 /
+     80%≈5.43 / 85%≈6.5 / 90%≈7.54 / 92%≈8 /
+     95%≈8.92 / 蓄满 11。 */
   chargeMaxTime: 1.35,     // 按住多久蓄满（秒，93 分版）
   minJumpDist:   0.8,      // 最小跳跃距离（93 分版）
-  baseMaxJumpDist: 5.9,    // 93 分版原蓄满距离，0–80% 映射基准
-  maxJumpDist:   11,       // 蓄满跳跃距离（尾段陡增至此，飞出画面）
+  baseMaxJumpDist: 5.9,    // 93 分版原蓄满距离，0–70% 映射基准
+  maxJumpDist:   11,       // 蓄满跳跃距离（尾段渐增至此，飞出画面）
   powerExp:      1.4,      // 93 分版原蓄力曲线指数
-  tailStart:     0.8,      // 尾段陡增起点（蓄力比例）
-  tailEndSlope:  40,       // 尾段在蓄满处的斜率（距离/蓄力比例）
+  tailStart:     0.7,      // 尾段渐增起点（蓄力比例，此前保持原映射）
+  /* 尾段节点 [蓄力比例, 距离, 斜率]：段内三次 Hermite，
+     斜率 21→24→44 平滑加速；末节点距离取 maxJumpDist */
+  tailNodes:     [[0.85, 6.5, 21], [0.92, 8, 24], [1, null, 44]],
   perfectRatio:  0.18,     // 完美 = 脚下中心落入台子中心小圈（约半径 18%）
   landFactor:    1.0,      // 判定口径（jo 12:55）：脚下中心点在可见轮廓内
                            // =成功，压线算成功；轮廓外=掉海，不看身体边缘
@@ -1443,24 +1457,35 @@ var TUNING = {
   difficultyRamp: 42           // 跳多少块后难度拉满
 };
 
-/* 蓄力 → 跳跃距离。0–80% 严格是 93 分版原映射
+/* 蓄力 → 跳跃距离。0–70% 严格是 93 分版原映射
    min + (baseMax − min)·p^powerExp，手感逐点不变；
-   80–100% 三次 Hermite 陡增到 maxJumpDist 蓄满飞出
-   画面，起点斜率取原映射在 tailStart 处的导数，
-   衔接处斜率连续、全程单调。 */
+   70–100% 按 tailNodes 分段三次 Hermite 平滑渐增到
+   maxJumpDist 蓄满飞出画面（85%≈6.5、92%≈8），
+   起点距离与斜率都取原映射在 tailStart 处的值，
+   衔接处连续、全程单调，每多蓄一点距离都明显
+   多一点，不再是 80% 后突然陡增。 */
 function jumpDistance(p){
   p = Math.min(1, Math.max(0, p));
   var lo = TUNING.minJumpDist, span = TUNING.baseMaxJumpDist - lo;
   if (p <= TUNING.tailStart)
     return lo + span * Math.pow(p, TUNING.powerExp);
-  var t0 = TUNING.tailStart, h = 1 - t0;
-  var d0 = lo + span * Math.pow(t0, TUNING.powerExp);
-  var m0 = span * TUNING.powerExp * Math.pow(t0, TUNING.powerExp - 1);
-  var s = (p - t0) / h, s2 = s * s, s3 = s2 * s;
-  return (2 * s3 - 3 * s2 + 1) * d0 +
-         (s3 - 2 * s2 + s) * h * m0 +
-         (-2 * s3 + 3 * s2) * TUNING.maxJumpDist +
-         (s3 - s2) * h * TUNING.tailEndSlope;
+  var x0 = TUNING.tailStart;
+  var y0 = lo + span * Math.pow(x0, TUNING.powerExp);
+  var m0 = span * TUNING.powerExp * Math.pow(x0, TUNING.powerExp - 1);
+  for (var i = 0; i < TUNING.tailNodes.length; i++){
+    var node = TUNING.tailNodes[i];
+    var x1 = node[0];
+    var y1 = node[1] === null ? TUNING.maxJumpDist : node[1];
+    var m1 = node[2];
+    if (p <= x1 || i === TUNING.tailNodes.length - 1){
+      var h = x1 - x0, s = (p - x0) / h, s2 = s * s, s3 = s2 * s;
+      return (2 * s3 - 3 * s2 + 1) * y0 +
+             (s3 - 2 * s2 + s) * h * m0 +
+             (-2 * s3 + 3 * s2) * y1 +
+             (s3 - s2) * h * m1;
+    }
+    x0 = x1; y0 = y1; m0 = m1;
+  }
 }
 
 var errBox = document.getElementById('err');
