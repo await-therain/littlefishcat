@@ -20,11 +20,21 @@
       --line:rgba(143,195,224,.35);
       --shadow:0 10px 30px rgba(0,0,0,.45); }
   }
-  *{ margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  *{ margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent;
+    /* 长按蓄力不能选中文字/弹出复制菜单打断游戏：全页禁选，
+       只在 body 上写不够（子元素默认 auto，真机长按顶栏分数
+       照样选中），所以每个元素都禁；输入框下面单独放行 */
+    user-select:none !important; -webkit-user-select:none !important;
+    -webkit-touch-callout:none; }
+  input, textarea, [contenteditable="true"]{
+    user-select:text !important; -webkit-user-select:text !important;
+    -webkit-touch-callout:default; }
+  img, canvas{ -webkit-user-drag:none; }
+  button{ touch-action:manipulation; }
   html,body{ height:100%; overflow:hidden; }
   body{
     font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
-    color:var(--ink); user-select:none; -webkit-user-select:none;
+    color:var(--ink);
     background:linear-gradient(180deg,#bfe0f2 0%,#d9eef6 42%,#fdf0dc 78%,#f7e3c8 100%);
     overscroll-behavior:none;
   }
@@ -32,11 +42,13 @@
     body{ background:linear-gradient(180deg,#241d38 0%,#33294e 45%,#4a3a5e 78%,#5e4a63 100%); }
   }
   #stage{ position:fixed; inset:0; touch-action:none; }
-  #stage canvas{ display:block; }
+  #stage canvas{ display:block; touch-action:none; }
+  .hud, #hint, #toast{ touch-action:none; }
   /* 顶栏：左最佳成绩胶囊，右排行榜 / 登录 / 静音，不遮游戏路线 */
   .hud{ position:fixed; left:0; right:0; top:0; z-index:5; pointer-events:none;
     padding:calc(env(safe-area-inset-top,0px) + 12px) 14px 0;
-    display:flex; align-items:center; justify-content:space-between; gap:10px; }
+    display:flex; align-items:center; justify-content:space-between; gap:8px;
+    flex-wrap:wrap; row-gap:8px; }
   /* 结算面板打开时藏起顶栏，免得分数/排行榜/昵称/静音透过卡片重叠 */
   .hud.hudHidden{ visibility:hidden; }
   body:has(#overOverlay:not(.hidden)) .hud{ visibility:hidden; }
@@ -54,16 +66,22 @@
     padding:3px 11px; width:max-content; box-shadow:0 4px 12px rgba(194,80,126,.3); }
   #comboChip.show{ display:block; }
   @media (prefers-color-scheme: dark){ #comboChip{ color:#7a2c4c; } }
-  .topBtns{ display:flex; align-items:center; gap:8px; flex:none; }
-  .topBtn{ pointer-events:auto; height:44px; padding:0 16px; border-radius:999px;
-    cursor:pointer; font-family:inherit; font-size:15px; font-weight:900;
-    letter-spacing:1px; color:var(--sea); background:var(--card);
+  .topBtns{ display:flex; align-items:center; gap:7px; flex:none; margin-left:auto; }
+  /* 昵称完整显示不截断：胶囊不许被 flex 压窄（flex:none），
+     不设 max-width/省略号；长昵称靠 renderAuthChip 加的
+     长度 class 缩小字号，实在挤不下顶栏整行换行也不截断 */
+  .topBtn{ pointer-events:auto; height:44px; padding:0 13px; border-radius:999px;
+    cursor:pointer; font-family:inherit; font-size:14.5px; font-weight:900;
+    letter-spacing:.5px; color:var(--sea); background:var(--card);
     border:1.5px solid rgba(255,255,255,.55); box-shadow:var(--shadow);
     backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);
-    white-space:nowrap; max-width:118px; overflow:hidden; text-overflow:ellipsis;
+    white-space:nowrap; flex:none;
     transition:transform .12s ease; }
   .topBtn:active{ transform:scale(.94); }
   .topBtn.pinkTop{ color:var(--pink); }
+  #authOpenBtn.n6{ font-size:13px; padding:0 11px; }
+  #authOpenBtn.n9{ font-size:11.5px; padding:0 10px; letter-spacing:0; }
+  #authOpenBtn.n11{ font-size:10.5px; padding:0 9px; letter-spacing:0; }
   #muteBtn{ pointer-events:auto; width:44px; height:44px; border:1.5px solid rgba(255,255,255,.55);
     border-radius:50%; background:var(--card); box-shadow:var(--shadow); color:var(--ink);
     font-size:20px; cursor:pointer; display:flex; align-items:center; justify-content:center;
@@ -310,13 +328,33 @@
     .hudPill{ padding:6px 12px 7px; gap:7px; }
     #score{ font-size:29px; }
     #bestChip{ font-size:11.5px; }
-    .topBtns{ gap:6px; }
-    .topBtn{ height:41px; padding:0 11px; font-size:13.5px; max-width:92px; }
+    .topBtns{ gap:5px; }
+    .topBtn{ height:41px; padding:0 10px; font-size:13px; }
+    #authOpenBtn.n6{ font-size:12px; padding:0 9px; }
+    #authOpenBtn.n9{ font-size:11px; padding:0 8px; }
+    #authOpenBtn.n11{ font-size:10px; padding:0 8px; }
     #muteBtn{ width:41px; height:41px; }
   }
   @media (prefers-reduced-motion: reduce){
     #hint.show{ animation:none; } .card{ animation:none; } }
 </style>
+<script>
+/* 长按蓄力防打断（真机录屏：长按选中顶栏文字、弹出复制菜单，
+   蓄力被 pointercancel 截断）。CSS 已全页禁选，这里再在捕获阶段
+   拦 selectstart/contextmenu/dragstart 兜底；输入框（邮箱/密码/
+   昵称/留言）放行，保留选中、粘贴菜单和正常输入。 */
+(function(){
+  function isField(t){
+    return !!(t && t.closest &&
+      t.closest('input, textarea, [contenteditable="true"]'));
+  }
+  ['selectstart', 'contextmenu', 'dragstart'].forEach(function(type){
+    document.addEventListener(type, function(e){
+      if (!isField(e.target)) e.preventDefault();
+    }, true);
+  });
+})();
+</script>
 </head>
 <body>
 <div id="stage"></div>
@@ -1012,9 +1050,15 @@ function logout(){
 /* ---------- 开始页登录状态 ---------- */
 function renderAuthChip(){
   var btn = $('authOpenBtn');
-  if (!loggedIn()) btn.textContent = '登录';
-  else if (!nickname()) btn.textContent = '设置昵称';
-  else btn.textContent = nickname();
+  var label = !loggedIn() ? '登录' :
+    (!nickname() ? '设置昵称' : nickname());
+  btn.textContent = label;
+  /* 顶栏昵称完整显示：字数越多字号越小，胶囊随内容加宽，
+     绝不省略号截断（昵称最多 12 字） */
+  var n = charCount(label);
+  btn.classList.toggle('n6', n >= 6 && n <= 8);
+  btn.classList.toggle('n9', n >= 9 && n <= 10);
+  btn.classList.toggle('n11', n >= 11);
 }
 
 /* ---------- 结算页：提交成绩 / 前100留言 ---------- */
@@ -5329,6 +5373,8 @@ function gameOver(){
 var activePointer = null;
 stage.addEventListener('pointerdown', function(e){
   if (activePointer !== null) return;
+  /* 阻止长按选中/呼出菜单等默认行为，蓄力不被打断 */
+  if (e.cancelable) e.preventDefault();
   activePointer = e.pointerId;
   startCharge();
 });
@@ -5342,7 +5388,7 @@ window.addEventListener('pointercancel', function(e){
   activePointer = null;
   releaseCharge();
 });
-document.addEventListener('contextmenu', function(e){ e.preventDefault(); });
+/* contextmenu/selectstart 已在 head 捕获阶段统一拦截（输入框放行） */
 /* keyboard: hold Space to charge (desktop) */
 window.addEventListener('keydown', function(e){
   if (e.target && (e.target.tagName === 'INPUT' ||
